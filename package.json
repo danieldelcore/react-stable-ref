@@ -1,6 +1,6 @@
 {
     "name": "react-stable-ref",
-    "version": "1.0.0-beta.1",
+    "version": "1.0.0",
     "type": "module",
     "author": "Daniel Del Core",
     "license": "MIT",

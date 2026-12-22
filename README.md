@@ -27,15 +27,17 @@ For a hook that makes duplicate requests, see [product search](#usedependencymon
 
 ## Test setup
 
-This branch contains the **1.0 beta**. To run the examples in this checkout,
-use Node 24 and run `npm ci` followed by `npm run build`. To use the beta in
-another project, run `npm pack` here, then install the tarball in your React
-18.2 or 19 project with a matching version of React DOM.
+In a React 18.2 or 19 project with a matching version of React DOM, install
+the library and test tools as development dependencies.
 
 ```sh
-npm install -D /path/to/react-stable-ref-1.0.0-beta.1.tgz
-npm install -D @testing-library/react@16 @testing-library/dom vitest jsdom
+npm install -D react-stable-ref@1 @testing-library/react@16 @testing-library/dom vitest jsdom
 ```
+
+**Upgrading from 0.5?** Version 1 uses ESM and requires React 18.2 or 19.
+The original hooks remain available. `useStableRefTester` now stops after
+ten updates. `useWhichDepChanged` compares values with `Object.is`.
+Production builds disable the diagnostic hooks and overlay.
 
 Each example is a standalone Vitest test. Copy one into `stability.test.jsx`
 and run `npx vitest run --environment jsdom stability.test.jsx`.
@@ -525,7 +527,7 @@ function replacements and objects checked only by identity.
 ### CLI
 
 Save each snapshot array as JSON. Run the following in the project with the
-beta installed. The final config file is optional.
+library installed. The final config file is optional.
 
 ```sh
 npx react-stable-ref compare baseline.json current.json budgets.json
@@ -551,7 +553,7 @@ cannot reliably count those attempts. Instrumentation is disabled in production.
 
 ## Contributing
 
-Run `npm run check` for type checks, tests and the compiler comparison.
+Use Node 24 and run `npm ci`, then `npm run check` for type checks, tests and the compiler comparison.
 The [test suite](tests) contains more examples.
 
 MIT © Daniel Del Core. Illustration by [Pablo Stanley, Open Peeps](https://www.openpeeps.com/).
