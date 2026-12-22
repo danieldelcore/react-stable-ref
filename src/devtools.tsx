@@ -93,6 +93,11 @@ function Panel({ trackers }: { trackers: readonly Tracker[] }) {
         </aside>
     );
 }
+/**
+ * Inspect recent commits, budget violations and dependency changes in a manual test.
+ * @param props Pass a trackers array and optional enabled flag. Mount outside measured subtrees to exclude panel refreshes.
+ * @remarks Pause freezes the display. Reset clears tracker data. Export downloads the displayed JSON.
+ */
 export function RenderOverlay({
     trackers,
     enabled = true,

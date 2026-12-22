@@ -1,8 +1,10 @@
 <p align="center">
-  <img width="300" src="./assets/logo.png" alt="Test stable references">
+  <img width="300" src="./assets/logo.png" alt="A magnifying glass inspecting two matching red cubes">
 </p>
 
-# react-stable-ref 🤷‍♂️
+# react-stable-ref
+
+[Documentation](https://danieldelcore.github.io/react-stable-ref/docs/) · [API reference](https://danieldelcore.github.io/react-stable-ref/docs/api/) · [Storybook](https://danieldelcore.github.io/react-stable-ref/)
 
 Test whether your React hooks keep the same references across renders and how
 many times React updates a component during an interaction. Install this as a
@@ -557,7 +559,14 @@ cannot reliably count those attempts. Instrumentation is disabled in production.
 
 ## Contributing
 
+Run `npm ci` and `npm ci --prefix docs`, then `npm run docs:build` to generate
+the static site in `docs/dist`. Serve that directory with a local HTTP server.
+Guide chapters reuse this README. The reference reads public entry points
+from package.json and JSDoc from the emitted TypeScript declarations.
+Add a summary to every new export. Pushes to master rebuild and deploy
+Storybook at the Pages root and the guide under /docs/.
+
 Use Node 24 and run `npm ci`, then `npm run check` for type checks, tests and the compiler comparison.
 The [test suite](tests) contains more examples.
 
-MIT © Daniel Del Core. Illustration by [Pablo Stanley, Open Peeps](https://www.openpeeps.com/).
+MIT © Daniel Del Core.

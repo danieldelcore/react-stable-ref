@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
 import { enabled } from './environment.js';
+/**
+ * Reproduce unrelated parent updates in a test fixture.
+ * @param options Defaults to ten iterations, 100 ms apart, with autoStart disabled.
+ * @returns Call step() for a single update or start() and stop() for timed updates. reset() clears count and stops the timer. running reports timer activity.
+ */
 export function useRenderStressTest({
     interval = 100,
     iterations = 10,
@@ -31,6 +36,11 @@ export function useRenderStressTest({
         },
     };
 }
+/**
+ * Automatically schedule up to ten updates in a legacy test fixture.
+ * @param timeout Delay between steps in milliseconds. Defaults to 1000.
+ * @returns Number of steps requested. React may batch multiple updates.
+ */
 export default function useStableRefTester(timeout = 1000) {
     return useRenderStressTest({
         interval: timeout,

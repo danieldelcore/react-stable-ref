@@ -1,11 +1,13 @@
 import React, { FC } from 'react';
 import useRenderCount from './useRenderCount.js';
 
+/** Initial or controlled value displayed by RenderCount. */
 export interface RenderCountProps {
     initialCount?: number;
     count?: number;
 }
 
+/** Display a compact count badge. Supply count for a controlled display or initialCount to start the estimate. */
 const RenderCount: FC<RenderCountProps> = ({ initialCount = 1, count }) => {
     const currentCount = useRenderCount(count ?? initialCount);
 

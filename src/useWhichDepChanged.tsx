@@ -1,9 +1,11 @@
 import { useRef, useEffect } from 'react';
 import { enabled } from './environment.js';
 import { diffDependencies, type Comparison, type Change } from './diff.js';
+/** Previous and current values for changed keys. Missing keys have an undefined value. */
 export type Changes<T> = {
     [K in keyof T]?: { from: T[K] | undefined; to: T[K] | undefined };
 };
+/** Monitor settings. The console threshold does not delay onChange callbacks. */
 type Options = {
     compare?: Comparison;
     warnAfter?: number;
@@ -34,6 +36,12 @@ function useChanges<T extends object>(
         if (changes.length) handle(changes, prev.deps, updates);
     });
 }
+/**
+ * Observe named dependencies after each commit. The first observation sets a baseline.
+ * @param name Label for console output.
+ * @param deps Named values to compare with the preceding observation.
+ * @param options Supply onChange to capture each batch instead of logging. Set enabled to false to discard the baseline. warnAfter counts updates with changes.
+ */
 export function useDependencyMonitor<T extends object>(
     name: string,
     deps: T,
@@ -50,7 +58,13 @@ export function useDependencyMonitor<T extends object>(
         },
     );
 }
+/** Alias of useDependencyMonitor for investigating prop changes. A changed prop alone does not establish why React rendered. */
 export const useWhyDidYouRender = useDependencyMonitor;
+/**
+ * Observe the actual previous and next values of changed dependencies.
+ * @param dependencies Named values compared using Object.is.
+ * @param onChange Receives a map of changed keys to from and to values. Without a callback, raw values go to the console.
+ */
 export default function useWhichDepChanged<T extends object>(
     dependencies: T,
     onChange?: (changes: Changes<T>) => void,

@@ -8,3 +8,4 @@ dist
 storybook-static
 reports/
 playground.html
+docs/.build/

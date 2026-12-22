@@ -6,19 +6,24 @@ import {
 } from 'react';
 import { enabled } from './environment.js';
 import type { Change } from './diff.js';
+/** One Profiler observation. Durations and timestamps are in milliseconds. */
 export type Commit = {
     phase: Parameters<ProfilerOnRenderCallback>[1];
     actualDuration: number;
     baseDuration: number;
     commitTime: number;
 };
+/** Optional ceilings for total commits and the render time of a single commit. */
 export type Budget = { maxCommits?: number; maxDuration?: number };
+/** An exceeded budget with its configured limit and observed value. */
 export type Violation = { metric: keyof Budget; limit: number; actual: number };
+/** Tracker settings. Set historyLimit to zero to collect totals without timing history. */
 type Options = Budget & {
     name?: string;
     historyLimit?: number;
     onViolation?: (issue: Violation) => void;
 };
+/** A versioned snapshot of counts, recent timing samples and dependency changes. No raw prop values are collected. */
 export type Report = {
     version: 1;
     name: string;
@@ -30,8 +35,14 @@ export type Report = {
     history: Commit[];
     dependencies: { key: string; kind: Change['kind']; count: number }[];
 };
+/** The Profiler component and measurement methods returned by createRenderTracker. */
 export type Tracker = ReturnType<typeof createRenderTracker>;
 
+/**
+ * Measure commits for a single subtree. Create one tracker per test.
+ * @param options Name the subtree, set maxCommits or maxDuration and handle violations with onViolation. History retains 50 commits by default.
+ * @returns Wrap the subtree in tracker.Profiler. Call reset() to exclude mounting, record(changes) to collect dependency changes and getReport() for a detached snapshot.
+ */
 export function createRenderTracker({
     name = 'Root',
     historyLimit = 50,
@@ -112,6 +123,11 @@ export function createRenderTracker({
         },
     };
 }
+/**
+ * Wrap a subtree to receive a callback whenever it exceeds a budget.
+ * @param props Children and tracker settings read at mount. Include the initial mount in maxCommits.
+ * @remarks Use createRenderTracker when a test needs to inspect or reset the report.
+ */
 export function RenderTracker({
     children,
     ...options

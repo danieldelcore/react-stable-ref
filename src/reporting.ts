@@ -1,9 +1,19 @@
 import type { Report } from './tracker.js';
+/** Comparison thresholds by percentage, equivalent change count and component name. */
 export type Config = {
     budgets?: { maxCommitIncrease?: number; maxUnstableReferences?: number };
     components?: Record<string, { maxCommits: number }>;
 };
+/**
+ * Type-check comparison settings and return the same configuration object.
+ * @param config Set maxCommitIncrease as a numeric percentage and maxUnstableReferences as an absolute count of equivalent replacements per tracker.
+ */
 export const defineConfig = (config: Config) => config;
+/**
+ * Collect a fresh snapshot of multiple trackers when an interaction finishes.
+ * @param trackers Trackers with distinct names.
+ * @returns A function returning an array of reports suitable for JSON serialization.
+ */
 export function createReporter(trackers: readonly { getReport(): Report }[]) {
     return () => trackers.map((t) => t.getReport());
 }
@@ -44,6 +54,14 @@ function validate(rows: Report[]) {
     }
     return seen;
 }
+/**
+ * Compare the same interaction across two builds. The default allows no increase in commits.
+ * @param before Baseline reports from a reviewed revision.
+ * @param after Current reports with matching names.
+ * @param config Optional limits. A component must satisfy every applicable limit.
+ * @returns One row per tracker. Assert that failed is false for each row.
+ * @throws Invalid budgets, missing trackers, zero commits or incomplete reports.
+ */
 export function compareReports(
     before: Report[],
     after: Report[],

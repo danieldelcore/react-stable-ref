@@ -2,6 +2,12 @@ import { renderHook } from '@testing-library/react/pure.js';
 import { diffDependencies } from './diff.js';
 import type { Tracker } from './tracker.js';
 export { createRenderTracker } from './tracker.js';
+/**
+ * Assert that a value kept its identity across two observations.
+ * @param before The original value, captured before the interaction.
+ * @param after The value after the update. Compare a single field when the wrapper is expected to change.
+ * @throws An error listing changed fields when Object.is returns false.
+ */
 export function expectStable<T>(before: T, after: T) {
     if (Object.is(before, after)) return;
     const details =
@@ -18,6 +24,11 @@ export function expectStable<T>(before: T, after: T) {
             (details ? '. Changed fields: ' + details : ''),
     );
 }
+/**
+ * Mount a hook and check its result across repeated renders with the same inputs.
+ * @param hook A zero-argument hook or a closure over stable inputs.
+ * @returns Call .rerender(n).toRemainStable() to compare each result with the first. The default is one update. The helper unmounts the hook even on failure.
+ */
 export function expectHook<T>(hook: () => T) {
     return {
         rerender(times = 1) {
@@ -40,6 +51,11 @@ export function expectHook<T>(hook: () => T) {
         },
     };
 }
+/**
+ * Register the commit matcher with expect.extend(matchers) in Vitest or Jest.
+ * @example expect(tracker).toHaveCommittedAtMost(2)
+ * @remarks Fails when the tracker recorded zero commits. Include the mount when testing a subtree that should skip updates.
+ */
 export const matchers = {
     toHaveCommittedAtMost(tracker: Tracker, limit: number) {
         const { commits, name } = tracker.getReport();

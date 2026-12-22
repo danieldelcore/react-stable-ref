@@ -1,7 +1,9 @@
+/** How to classify replacement objects. A custom comparator returns true for equivalent contents. */
 export type Comparison =
     | 'identity'
     | 'deep'
     | ((previous: unknown, current: unknown, key: string) => boolean);
+/** A changed dependency name and classification, without its value. */
 export type Change = {
     key: string;
     kind:
@@ -46,6 +48,13 @@ function equal(
     );
 }
 
+/**
+ * Identify changes to named values without rendering a component.
+ * @param before Original dependency map.
+ * @param after Dependency map captured after an interaction.
+ * @param compare Defaults to identity. Use deep for plain objects and arrays, or supply a custom comparator. In-place mutations cannot be detected.
+ * @returns One change per added, removed or replaced key. An empty array means all keys retained their values.
+ */
 export function diffDependencies(
     before: object,
     after: object,
