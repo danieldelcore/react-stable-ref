@@ -12,15 +12,15 @@ const mast = css('masthead', {
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: '18px',
-    paddingBlock: '24px',
+    paddingBlock: '21px',
     borderBottom: '2px solid currentColor',
 });
 const hero = css('hero', {
     display: 'grid',
     alignItems: 'center',
-    gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)',
-    gap: '3vw',
-    paddingBlock: 'clamp(48px, 7vw, 108px)',
+    gridTemplateColumns: 'minmax(0, 57fr) minmax(0, 43fr)',
+    gap: '2vw',
+    paddingBlock: 'clamp(42px, 5vw, 74px)',
     '@media (max-width: 740px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
 });
 const columns = css('columns', {
@@ -37,17 +37,18 @@ const action = css('action', {
     display: 'inline-flex',
     padding: '12px 20px',
     backgroundColor: 'var(--ink)',
+    borderRadius: '32px',
     color: 'var(--paper)',
     fontWeight: 600,
     fontSize: '15px',
     textDecoration: 'none',
-    ':hover': { backgroundColor: 'var(--red)', color: 'white' },
+    ':hover': { backgroundColor: 'var(--blue)', color: 'white' },
 });
 const num = (i) => String(i + 1).padStart(2, '0');
 function Home({ guides, version }) {
     return (
         <>
-            <section css={hero}>
+            <section css={hero} className="cover">
                 <div>
                     <span className="meta">
                         React testing &nbsp; / &nbsp; v{version}
@@ -77,9 +78,7 @@ function Home({ guides, version }) {
                         height="1254"
                         alt="A determined red dachshund chasing its tail in a loop"
                     />
-                    <figcaption>
-                        FIG. 01 &nbsp; / &nbsp; One more render…
-                    </figcaption>
+                    <figcaption>One more render!</figcaption>
                 </figure>
             </section>
             <section className="rule" css={columns}>
@@ -87,7 +86,7 @@ function Home({ guides, version }) {
                     <span className="meta">Contents</span>
                     <h2>Field guide</h2>
                 </div>
-                <div>
+                <div className="chapters">
                     {guides.map((g, i) => (
                         <a key={g.id} href={g.id + '/'} className="row">
                             <span className="num">{num(i)}</span>
@@ -301,7 +300,8 @@ export function render(data) {
                             </a>
                             <header css={mast}>
                                 <a className="brand" href={base}>
-                                    React Stable Ref<span>.</span>
+                                    <span aria-hidden="true">↻</span> React
+                                    Stable Ref
                                 </a>
                                 <nav aria-label="Main">
                                     <Inline gap="l">

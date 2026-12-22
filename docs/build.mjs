@@ -171,12 +171,9 @@ writeFileSync(
     ].join('\n'),
 );
 for (const [pkg, files] of Object.entries({
-    '@fontsource-variable/newsreader': [
-        'newsreader-latin-standard-normal',
-        'newsreader-latin-standard-italic',
-    ],
-    '@fontsource-variable/public-sans': ['public-sans-latin-wght-normal'],
-    '@fontsource/ibm-plex-mono': ['ibm-plex-mono-latin-400-normal'],
+    '@fontsource/anton': ['anton-latin-400-normal'],
+    '@fontsource-variable/dm-sans': ['dm-sans-latin-wght-normal'],
+    '@fontsource/space-mono': ['space-mono-latin-400-normal'],
 })) {
     for (const file of files)
         copyFileSync(
