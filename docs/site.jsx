@@ -350,7 +350,7 @@ export function render(data) {
                                         Trousers
                                     </a>{' '}
                                     and{' '}
-                                    <a href="https://github.com/danieldelcore/precursor">
+                                    <a href="https://danieldelcore.github.io/precursor/docs/">
                                         Precursor
                                     </a>
                                 </span>
