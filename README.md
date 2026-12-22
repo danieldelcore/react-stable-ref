@@ -1,5 +1,5 @@
 <p align="center">
-  <img width="300" src="./assets/logo.png" alt="A magnifying glass inspecting two matching red cubes">
+  <img width="300" src="./assets/logo.png" alt="A determined red dachshund chasing its tail in a loop">
 </p>
 
 # react-stable-ref

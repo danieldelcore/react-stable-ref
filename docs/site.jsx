@@ -73,13 +73,12 @@ function Home({ guides, version }) {
                 <figure>
                     <img
                         src="logo.png"
-                        width="1280"
-                        height="1280"
-                        alt="A magnifying glass inspecting one of two matching red cubes"
+                        width="1254"
+                        height="1254"
+                        alt="A determined red dachshund chasing its tail in a loop"
                     />
                     <figcaption>
-                        FIG. 01 &nbsp; / &nbsp; Object.is(&#123;&#125;,
-                        &#123;&#125;) → false
+                        FIG. 01 &nbsp; / &nbsp; One more render…
                     </figcaption>
                 </figure>
             </section>
