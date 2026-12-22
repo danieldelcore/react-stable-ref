@@ -1,5 +1,5 @@
 import React, { FC } from 'react';
-import useRenderCount from './useRenderCount';
+import useRenderCount from './useRenderCount.js';
 
 export interface RenderCountProps {
     initialCount?: number;
@@ -7,7 +7,7 @@ export interface RenderCountProps {
 }
 
 const RenderCount: FC<RenderCountProps> = ({ initialCount = 1, count }) => {
-    const currentCount = useRenderCount(count || initialCount);
+    const currentCount = useRenderCount(count ?? initialCount);
 
     return (
         <span
@@ -25,7 +25,7 @@ const RenderCount: FC<RenderCountProps> = ({ initialCount = 1, count }) => {
                 fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
             }}
         >
-            {count ? count : currentCount}
+            {count ?? currentCount}
         </span>
     );
 };

@@ -1,11 +1,15 @@
-import { useRef, useEffect } from 'react';
-
+import { useEffect, useRef } from 'react';
+import { enabled } from './environment.js';
+// Legacy display only. Do not use this estimate for budgets.
 export default function useRenderCount(initialCount = 1) {
-    const countRef = useRef(initialCount);
-
+    const count = useRef(initialCount);
+    const render = {};
+    const last = useRef<object | null>(null);
     useEffect(() => {
-        countRef.current++;
+        if (enabled && last.current !== render) {
+            count.current++;
+            last.current = render;
+        }
     });
-
-    return countRef.current;
+    return count.current;
 }

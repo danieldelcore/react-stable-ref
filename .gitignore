@@ -6,3 +6,5 @@ dist
 .site
 .DS_Store
 storybook-static
+reports/
+playground.html
