@@ -1,0 +1,14 @@
+[
+    {
+        "name": "People",
+        "version": 1,
+        "commits": 6,
+        "dependencies": [
+            {
+                "key": "options",
+                "kind": "equivalent",
+                "count": 5
+            }
+        ]
+    }
+]

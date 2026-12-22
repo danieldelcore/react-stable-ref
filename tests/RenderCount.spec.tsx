@@ -1,7 +1,9 @@
+import { it, describe, expect, afterEach } from 'vitest';
 import React from 'react';
-import { render } from '@testing-library/react';
-import RenderCount from './RenderCount';
+import { render, cleanup } from '@testing-library/react';
+import RenderCount from '../src/RenderCount.js';
 
+afterEach(cleanup);
 describe('RenderCount', () => {
     it('should initialize the count at 1', () => {
         const { queryByText } = render(<RenderCount />);

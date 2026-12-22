@@ -1,0 +1,28 @@
+name: React stability
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        react: [18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.react == 18
+        run: npm install --no-save react@18.3.1 react-dom@18.3.1 @types/react@18 @types/react-dom@18
+      - run: npm run check
+      - run: node lib/cli.js compare examples/baseline.json reports/plain.json
+      - if: matrix.react == 19
+        run: npm run stories
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-react-${{ matrix.react }}
+          path: reports/*.json

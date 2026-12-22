@@ -1,7 +1,8 @@
+import { it, describe, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { FC, ReactNode } from 'react';
 import { render, cleanup } from '@testing-library/react';
 
-import useWhichDepChanged from './useWhichDepChanged';
+import useWhichDepChanged from '../src/useWhichDepChanged.js';
 
 interface ButtonProps {
     data: any;
@@ -16,16 +17,16 @@ const Button: FC<ButtonProps> = ({ data, children, onChange }) => {
 };
 
 describe('useWhichDepChanged', () => {
-    let consoleMock: jest.Mock;
+    let consoleMock: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
-        consoleMock = jest
+        consoleMock = vi
             .spyOn(global.console, 'log')
             .mockImplementation(() => {});
     });
 
-    afterAll(() => {
-        jest.resetAllMocks();
+    afterEach(() => {
+        vi.restoreAllMocks();
         cleanup();
     });
 
@@ -47,7 +48,7 @@ describe('useWhichDepChanged', () => {
     });
 
     it('detects changed dependencies', () => {
-        const onChange = jest.fn();
+        const onChange = vi.fn();
         let testValue = 'Foo';
 
         const { rerender } = render(
@@ -74,7 +75,7 @@ describe('useWhichDepChanged', () => {
     });
 
     it('detects unstable dependencies', () => {
-        const onChange = jest.fn();
+        const onChange = vi.fn();
         let testArray = [1, 2, 3];
 
         const { rerender } = render(
@@ -101,7 +102,7 @@ describe('useWhichDepChanged', () => {
     });
 
     it('should not detect unchanged dependencies', () => {
-        const onChange = jest.fn();
+        const onChange = vi.fn();
         let testValue = 'Foo';
 
         const { rerender } = render(
@@ -120,7 +121,7 @@ describe('useWhichDepChanged', () => {
     });
 
     it('should not detect stable dependencies', () => {
-        const onChange = jest.fn();
+        const onChange = vi.fn();
         let testValue = 'Foo';
 
         const { rerender } = render(

@@ -1,12 +1,14 @@
+import { it, describe, expect, afterEach } from 'vitest';
 import React, { FC } from 'react';
-import { render } from '@testing-library/react';
-import useRenderCount from './useRenderCount';
+import { render, cleanup } from '@testing-library/react';
+import useRenderCount from '../src/useRenderCount.js';
 
 const UnstableButton: FC = () => {
     const count = useRenderCount();
     return <button type="button">{count}</button>;
 };
 
+afterEach(cleanup);
 describe('useRenderCount', () => {
     it('should initialize the count at 1', () => {
         const { queryByText } = render(<UnstableButton />);
