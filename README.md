@@ -1,166 +1,144 @@
-<p align="center"><img src="./assets/logo.png" width="180" alt=""></p>
-
 # react-stable-ref 🤷‍♂️
 
-**Catch React performance regressions in tests.** Check whether a hook keeps
-returning the same object, see which dependencies change, and set a commit
-budget for an interaction.
+Test whether your React hooks keep the same references across renders and how
+many times React updates a component during an interaction. Install this as a
+**dev dependency** and use it in your test files. Your application code can stay unchanged.
 
-[Try the demo](#try-it-in-two-minutes) · [Write a test](#test-a-hook-contract) ·
-[Compare in CI](#compare-two-runs-in-ci) · [API](#api-at-a-glance) ·
-[Upgrade from 0.5](#upgrading-from-05)
+A reference is **stable** when you get the same object, array or function back.
+Two arrays can both contain `['Alex']` and still be different arrays. That
+matters when a consumer uses the array as an Effect dependency and a fresh
+array makes it resubscribe.
 
-## Why would I use this?
-
-Suppose typing into a search box reconnects a subscription on every keystroke.
-The room hasn't changed. The dependency has.
-
-```tsx
-const options = { roomId };
-
-useEffect(() => {
-    const connection = connect(options);
-    return () => connection.disconnect();
-}, [options]);
-```
-
-Every time this code creates a new object, React sees a different dependency.
-[React compares dependencies with Object.is](https://react.dev/reference/react/useEffect#removing-unnecessary-object-dependencies).
-Two objects can contain exactly the same fields and still have different identities.
-
-Add this hook alongside the Effect to check your hypothesis.
-
-```tsx
-import { useDependencyMonitor } from 'react-stable-ref';
-
-useDependencyMonitor('Room', { roomId, options }, { compare: 'deep' });
-```
-
-If the console shows `[Room] [{ key: 'options', kind: 'equivalent' }]`,
-the object changed identity while its inspected contents stayed equal.
-If the Effect only needs the room ID, make that relationship explicit.
-
-```tsx
-useEffect(() => {
-    const connection = connect({ roomId });
-    return () => connection.disconnect();
-}, [roomId]);
-```
-
-Now repeat the interaction and check how often the connection opens.
-The component may still update on every keystroke. That's fine if the text
-needs to change. **The goal here is to stop reconnecting.**
-
-## Try it in two minutes
-
-From a checkout of this branch, use Node 24 and npm.
-
-```sh
-npm ci
-npm run playground
-```
-
-Open the generated **playground.html** locally. The page works offline.
-For the Storybook version, run `npm run dev` and open the URL it prints.
-
-1. Expand **People** in the panel and click **Step** twice. Each step creates
-   a new options object. The equivalent count rises.
-2. Select **Reuse the options object**. The switch itself replaces the old
-   object once. Note the count after that switch.
-3. Click **Step** again. Commits still increase, but the equivalent count stays put.
-4. Choose **Export JSON** to save a snapshot. **Pause** freezes the display
-   while tracking continues. The panel's **Reset** clears the measurements.
-   **Reset steps** resets the simulated input.
-
-### What the numbers mean
-
-| Measurement | What it tells you |
+| What do you want to test? | Start here |
 | --- | --- |
-| Render attempt | React called a component. React can retry or discard work. This package does not count all attempts. |
-| Commit | React's [Profiler](https://react.dev/reference/react/Profiler) reported an update to the measured subtree, including the initial mount. Multiple components can participate in one commit. |
-| Dependency change | A named value differed between observations after commits. It may be a consequence of the update. |
-| Duration | React's estimate of rendering work in milliseconds. Network time, browser paint and the full interaction latency are outside this measurement. |
+| Does my hook return the same callback on every render? | [expectHook](#expecthook) |
+| Does one field stay stable when an unrelated prop changes? | [expectStable](#expectstable) |
+| Which fields changed between two results? | [diffDependencies](#diffdependencies) |
+| How many updates did a click cause? | [createRenderTracker](#createrendertracker) |
+| Which dependencies changed over several renders? | [useDependencyMonitor](#usedependencymonitor) |
+| Can I reproduce a problem by forcing more renders? | [useRenderStressTest](#userenderstresstest) |
+| Did a change exceed our limits in CI? | [compareReports](#comparereports) |
 
-[Strict Mode](https://react.dev/reference/react/StrictMode) can repeat component
-calls and Effect setup in development. Keep the React version, Strict Mode
-setting, compiler, fixtures and interaction sequence consistent when comparing runs.
+## Test setup
 
-## Install the beta locally
-
-This branch targets React 18.2+ and React 19, with ESM and TypeScript declarations.
-Pack the checkout to try these APIs before publication.
-
-```sh
-# In this repository after npm ci
-npm pack
-
-# In your application, using the path to the tarball
-npm install /path/to/react-stable-ref-1.0.0-beta.1.tgz
-```
-
-The core needs only React. The testing entry point also needs React DOM,
-React Testing Library 16 and its DOM peer. For the examples below, install
-the following in a React DOM app.
+This branch contains the **1.0 beta**. To run the examples in this checkout,
+use Node 24 and run `npm ci` followed by `npm run build`. To use the beta in
+another project, run `npm pack` here, then install the tarball in your React
+18.2 or 19 project with a matching version of React DOM.
 
 ```sh
+npm install -D /path/to/react-stable-ref-1.0.0-beta.1.tgz
 npm install -D @testing-library/react@16 @testing-library/dom vitest jsdom
 ```
 
-## Test a hook contract
+Each example is a standalone Vitest test. Copy one into `stability.test.jsx`
+and run `npx vitest run --environment jsdom stability.test.jsx`.
 
-Use identity assertions when a consumer depends on a stable reference.
-For example, a child may subscribe to a callback in an Effect.
+## expectHook
 
-```tsx
-// @vitest-environment jsdom
+Use `expectHook(() => useSomething()).rerender(n).toRemainStable()` when
+**the entire return value** should stay the same with unchanged inputs.
+
+```jsx
 import { useCallback } from 'react';
 import { it } from 'vitest';
 import { expectHook } from 'react-stable-ref/testing';
 
-function useSave(roomId: string) {
-    return useCallback(() => roomId, [roomId]);
+function useReset(onChange) {
+    return useCallback(() => onChange(''), [onChange]);
 }
 
-it('keeps the save callback while the room stays the same', () => {
-    expectHook(() => useSave('general')).rerender(5).toRemainStable();
+it('keeps the reset callback while onChange stays the same', () => {
+    const onChange = () => {};
+    expectHook(() => useReset(onChange)).rerender(5).toRemainStable();
 });
 ```
 
-The helper mounts once, compares each result to the original with
-`Object.is`, then unmounts even if an assertion fails. To change props,
-use Testing Library directly and assert both sides of the contract.
+The helper mounts the hook, compares each of five results with the first
+using `Object.is`, then unmounts. Calling `.rerender()` runs one update.
+Try returning `() => onChange('')` directly in an uncompiled test. Each render
+creates a new function and the assertion fails with `Expected stable identity`.
 
-```tsx
+## expectStable
+
+Use `expectStable(before, after)` when **you control what changes** or only
+one part of the result needs to stay stable. It throws if the two values
+differ by `Object.is`.
+
+```jsx
+import { useCallback } from 'react';
 import { renderHook } from '@testing-library/react';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { expectStable } from 'react-stable-ref/testing';
 
-it('saves to the new room after a switch', () => {
-    const view = renderHook((room) => useSave(room), {
-        initialProps: 'general',
+function useCart({ currency, expanded }) {
+    const format = useCallback(price => currency + price, [currency]);
+    return { format, expanded };
+}
+
+it('keeps the formatter when the cart opens and uses the latest currency', () => {
+    const cart = renderHook(useCart, {
+        initialProps: { currency: '$', expanded: false },
     });
-    const before = view.result.current;
-    view.rerender('general');
-    expectStable(before, view.result.current);
-    view.rerender('support');
-    expect(view.result.current()).toBe('support');
-    view.unmount();
+    const before = cart.result.current.format;
+
+    cart.rerender({ currency: '$', expanded: true });
+    expectStable(before, cart.result.current.format);
+
+    cart.rerender({ currency: '€', expanded: true });
+    expect(cart.result.current.format(10)).toBe('€10');
+    cart.unmount();
 });
 ```
 
-A stable callback that reads stale data is a bug. Always pair stability checks
-with a behaviour test. If only one property must stay stable, assert against
-that property instead of the whole return object.
+The cart returns a new wrapper object each time. Comparing only `format`
+lets the other fields change. The final assertion catches a different bug
+where the callback stays stable but keeps using the old currency.
 
-## Give an interaction a commit budget
+## diffDependencies
 
-The following is a complete Vitest test. Save it as `counter.test.tsx`.
+Use `diffDependencies(before, after, compare?)` when a stability assertion
+fails and you want to see **which named values changed**. It works without
+mounting React and returns an empty array when everything stayed the same.
 
-```tsx
-// @vitest-environment jsdom
-import { useState } from 'react';
+```jsx
 import { expect, it } from 'vitest';
+import { diffDependencies } from 'react-stable-ref';
+
+it('distinguishes a new array from a new page number', () => {
+    const before = { names: ['Alex'], page: 1, size: 20 };
+    const after = { names: ['Alex'], page: 2, size: 20 };
+
+    expect(diffDependencies(before, after, 'deep')).toEqual([
+        { key: 'names', kind: 'equivalent' },
+        { key: 'page', kind: 'value' },
+    ]);
+});
+```
+
+| Kind | What changed |
+| --- | --- |
+| `added` or `removed` | A key appeared or disappeared. |
+| `value` | A primitive changed or the values changed type. |
+| `function` | A function was replaced. |
+| `reference` | An object or array was replaced. This is the default identity check. |
+| `equivalent` or `different` | A replacement object passed or failed the optional content comparison. |
+
+Use `'deep'` for plain objects and arrays, or pass
+`(before, after, key) => boolean` to define equivalence for replacement
+objects. Neither detects mutations made to the same object. Functions are
+always compared by identity.
+
+## createRenderTracker
+
+Use `createRenderTracker({ name })` to measure **one interaction**. A commit
+is an update React applied to the wrapped subtree. React can call several
+components during a single commit.
+
+```jsx
+import React, { useState } from 'react';
 import { fireEvent, render } from '@testing-library/react';
+import { expect, it } from 'vitest';
 import { createRenderTracker } from 'react-stable-ref';
 
 function Counter() {
@@ -168,200 +146,281 @@ function Counter() {
     return <button onClick={() => setCount(n => n + 1)}>{count}</button>;
 }
 
-it('shows the new count in one update', () => {
+it('increments the counter in one commit', () => {
     const tracker = createRenderTracker({ name: 'Counter' });
     const view = render(<tracker.Profiler><Counter /></tracker.Profiler>);
-    tracker.reset(); // Exclude the mount.
+    tracker.reset(); // Ignore the initial mount.
 
     const button = view.getByRole('button');
     fireEvent.click(button);
+
     expect(button.textContent).toBe('1');
     expect(tracker.getReport().commits).toBe(1);
     view.unmount();
 });
 ```
 
-Create a fresh tracker per test. In an app, keep it stable with
-`useState(() => createRenderTracker({ name: 'Counter' }))`. Recreating the
-Profiler component on every render can remount its children. For async work,
-wait for the final UI before reading the report.
+Check the behaviour first. A broken button could produce zero commits.
+For async interactions, wait for the expected UI before reading the report.
 
-For a ceiling, register `expect.extend(matchers)` with the `matchers` export
-from `react-stable-ref/testing` in Jest or Vitest. Then use
-`expect(tracker).toHaveCommittedAtMost(2)`. TypeScript users can also assert
-on `getReport().commits` directly without custom matcher declarations.
-The matcher fails when nothing was measured, so accidentally disabled
-instrumentation cannot silently pass.
-
-## Collect reference changes and commits together
-
-```tsx
-import { useState } from 'react';
-import { createRenderTracker, useDependencyMonitor, type Tracker } from 'react-stable-ref';
-import { RenderOverlay } from 'react-stable-ref/devtools';
-
-function People({ tracker, sort }: { tracker: Tracker; sort: string }) {
-    const options = { sort };
-    useDependencyMonitor('People', { options }, {
-        compare: 'deep',
-        onChange: tracker.record,
-    });
-    return <p>Sorted by {sort}</p>;
-}
-
-export function Page() {
-    const [tracker] = useState(() => createRenderTracker({
-        name: 'People',
-        maxCommits: 6,
-        historyLimit: 20,
-        onViolation: issue => console.warn(issue),
-    }));
-    return (
-        <>
-            <tracker.Profiler><People tracker={tracker} sort="name" /></tracker.Profiler>
-            <RenderOverlay trackers={[tracker]} />
-        </>
-    );
-}
-```
-
-Put the overlay outside the measured subtree so refreshing the panel doesn't
-add commits to your measurement. A tracker sees the entire wrapped subtree.
-It sees dependency names only when you connect a monitor to `tracker.record`.
-
-### Reading a diagnostic
-
-| Kind | Meaning |
+| Tracker API | When to use it |
 | --- | --- |
-| `added` / `removed` | A key appeared or disappeared, even if its value was undefined. |
-| `value` | A primitive changed or the value changed category. |
-| `function` | Two functions have different identities. Their behaviour may differ. |
-| `reference` | Two objects have different identities. Contents were not compared. |
-| `equivalent` | Identity changed and the selected comparison found equal contents. |
-| `different` | The comparison did not establish equivalence. |
+| `<tracker.Profiler>` | Wrap only the subtree you want to measure. Create one tracker per test. |
+| `tracker.reset()` | Clear all measurements before the next interaction. |
+| `tracker.getReport()` | Take a snapshot of counts, timings, violations and recent commits. The default history holds 50 commits. |
+| `tracker.record(changes)` | Add dependency changes to the report. Pass it as the monitor's `onChange` callback. |
 
-Identity is the default. Use `compare: 'deep'` selectively for plain objects
-and arrays. It follows enumerable string keys, handles cycles and stops beyond
-64 levels. Dates, Maps and class instances with distinct identities are treated
-as different. Avoid getters, proxies and large structures. A custom
-`compare(previous, current, key)` can return true for equivalent objects.
-Neither strategy detects in-place mutation of a shared reference or changes
-how React schedules Effects.
+### toHaveCommittedAtMost
 
-## Compare two runs in CI
+Use this matcher when several update counts are acceptable. Register it
+once with `expect.extend(matchers)` in Vitest or Jest. It fails if the
+count exceeds the limit **or if no commits were recorded**.
 
-Run the included [scenario](scripts/scenario.mjs) with the default React 19 install.
+```jsx
+import React from 'react';
+import { render } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { createRenderTracker, matchers } from 'react-stable-ref/testing';
 
-```sh
-npm run check
-node lib/cli.js compare reports/plain.json reports/compiled.json
+expect.extend(matchers);
+
+it('mounts the heading in at most one commit', () => {
+    const tracker = createRenderTracker();
+    const view = render(<tracker.Profiler><h1>Cart</h1></tracker.Profiler>);
+    expect(tracker).toHaveCommittedAtMost(1);
+    view.unmount();
+});
 ```
 
-The [fixture](scripts/fixture.jsx) displays a changing number through five
-updates. Here is the result from the local React 19 run.
+### RenderTracker
 
-| Build | Commits including mount | Equivalent changes to options |
-| --- | ---: | ---: |
-| Plain | 6 | 5 |
-| React Compiler | 6 | 0 |
+Use `<RenderTracker>` when you only need a callback for each limit exceeded.
+It takes the same options as `createRenderTracker` at mount. Here the test
+deliberately exceeds a one-commit budget to verify the warning.
 
-The compiler reused the options object. The number on screen still needed
-five updates. This example demonstrates a change in identity, with no evidence
-of a speedup. The React 18 check runs the plain fixture only.
+```jsx
+import React from 'react';
+import { render } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { RenderTracker } from 'react-stable-ref';
 
-### Use your own baseline
+it('reports the update that exceeds the budget', () => {
+    const warn = vi.fn();
+    const heading = text => (
+        <RenderTracker maxCommits={1} onViolation={warn}>
+            <h1>{text}</h1>
+        </RenderTracker>
+    );
 
-1. Run a repeatable interaction against a known good revision. Save the
-   overlay export or serialize `createReporter([tracker])()` from
-   `react-stable-ref/reporting` as `baseline.json`.
-2. Run the same interaction on your branch and save `current.json`.
-   Keep the baseline under review. Generating both files from the new
-   revision would hide regressions.
-3. Optionally add a JSON configuration file such as `budgets.json`.
-
-```json
-{
-  "budgets": { "maxCommitIncrease": 10, "maxUnstableReferences": 0 },
-  "components": { "People": { "maxCommits": 8 } }
-}
+    const view = render(heading('Cart'));
+    expect(warn).not.toHaveBeenCalled();
+    view.rerender(heading('Cart (1)'));
+    expect(warn).toHaveBeenCalledWith({
+        metric: 'maxCommits', limit: 1, actual: 2,
+    });
+    view.unmount();
+});
 ```
+
+`maxCommits` includes the mount. `maxDuration` limits the rendering time of
+an individual commit in milliseconds. Prefer commit counts in CI because
+timings vary with machine load.
+
+## useDependencyMonitor
+
+Use `useDependencyMonitor(name, values, options)` inside a test hook when you
+want to **observe a sequence of changes**. The first render establishes a
+baseline. Each subsequent update with changes produces one callback.
+
+```jsx
+import { renderHook } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { useDependencyMonitor } from 'react-stable-ref';
+
+it('reports only the update that replaces the filters', () => {
+    const onChange = vi.fn();
+    const filters = { active: true };
+    const view = renderHook(
+        value => useDependencyMonitor('Search', { filters: value }, {
+            compare: 'deep', onChange,
+        }),
+        { initialProps: filters },
+    );
+
+    view.rerender(filters);
+    expect(onChange).not.toHaveBeenCalled();
+    view.rerender({ active: true });
+    expect(onChange).toHaveBeenCalledWith([
+        { key: 'filters', kind: 'equivalent' },
+    ]);
+    view.unmount();
+});
+```
+
+`compare` accepts the same options as [diffDependencies](#diffdependencies).
+Set `enabled: false` to pause and discard the baseline. Without a callback,
+changes go to the console. `warnAfter: 3` starts logging on the third update
+with changes. It never delays callbacks.
+
+### useWhyDidYouRender
+
+This is another name for `useDependencyMonitor`. Use it with a props object
+when investigating a component update. It only observes the keys you pass.
+A changed prop alone doesn't prove it caused the update.
+
+### useWhichDepChanged
+
+Use `useWhichDepChanged(values, onChange)` when you need the **actual previous
+and next values** in an assertion. Omit the callback only if those values
+are safe to print in the console.
+
+```jsx
+import { renderHook } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { useWhichDepChanged } from 'react-stable-ref';
+
+it('changes page without changing the search term', () => {
+    const onChange = vi.fn();
+    const view = renderHook(props => useWhichDepChanged(props, onChange), {
+        initialProps: { query: 'react', page: 1 },
+    });
+
+    view.rerender({ query: 'react', page: 2 });
+    expect(onChange).toHaveBeenCalledWith({ page: { from: 1, to: 2 } });
+    view.unmount();
+});
+```
+
+## useRenderStressTest
+
+Use `useRenderStressTest(options)` when you need repeated renders to reproduce
+a problem, such as an Effect reconnecting after unrelated updates. Call
+`step()` inside `act` to trigger a single update without waiting for a timer.
+
+```jsx
+import { useEffect } from 'react';
+import { act, renderHook } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { useRenderStressTest } from 'react-stable-ref';
+
+it('stays connected through two unrelated updates', () => {
+    const connect = vi.fn();
+    const view = renderHook(() => {
+        const controls = useRenderStressTest({ iterations: 2 });
+        useEffect(() => { connect(); }, [connect]);
+        return controls;
+    });
+
+    connect.mockClear(); // Ignore initial setup, including Strict Mode replay.
+    act(() => { view.result.current.step(); });
+    act(() => { view.result.current.step(); });
+
+    expect(view.result.current.count).toBe(2);
+    expect(connect).not.toHaveBeenCalled();
+    view.unmount();
+});
+```
+
+For timed updates, call `start()` or set `autoStart: true`. The defaults are
+10 steps at 100 ms intervals. `stop()` pauses, `running` tells you whether
+the timer is active and `reset()` stops and clears the step count. React can
+batch updates, so use a tracker if you need the actual commit count.
+
+### useStableRefTester
+
+Use this older shortcut in tests that already rely on timed updates.
+`useStableRefTester(500)` starts automatically and returns the step count.
+It runs up to ten steps, 500 ms apart. The default interval is 1,000 ms.
+For new tests, manual steps are easier to reproduce.
+
+## Compare test runs
+
+### createReporter
+
+Use `createReporter([tracker])` when you need to save results from one or
+more trackers. It returns a function. Call that function **after** each
+interaction to get a new array of snapshots. Use distinct tracker names.
+
+### defineConfig
+
+Use `defineConfig(options)` to describe the limits for a comparison.
+It returns the same object and provides TypeScript hints. Set
+`budgets.maxCommitIncrease` to a percentage, such as `10` to allow 11 commits
+when the baseline is 10. A component's `maxCommits` is an additional absolute
+limit. Both limits apply.
+
+### compareReports
+
+Use `compareReports(baseline, current, config)` to compare the same scenario
+across two runs. The default allows no increase in commits. The function
+returns a row per tracker. **Assert on the returned rows** to fail a test.
+
+```jsx
+import React from 'react';
+import { render } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { createRenderTracker } from 'react-stable-ref';
+import { createReporter, defineConfig, compareReports } from 'react-stable-ref/reporting';
+
+it('flags a second commit during startup', () => {
+    const tracker = createRenderTracker({ name: 'Inbox' });
+    const snapshot = createReporter([tracker]);
+    const config = defineConfig({ components: { Inbox: { maxCommits: 1 } } });
+    const inbox = text => <tracker.Profiler>{text}</tracker.Profiler>;
+
+    const first = render(inbox('Ready'));
+    const baseline = snapshot();
+    first.unmount();
+
+    tracker.reset();
+    const second = render(inbox('Loading'));
+    second.rerender(inbox('Ready'));
+    const [row] = compareReports(baseline, snapshot(), config);
+
+    expect(row).toMatchObject({ name: 'Inbox', before: 1, after: 2, failed: true });
+    second.unmount();
+});
+```
+
+This test deliberately introduces an extra commit. In a regression test,
+load a reviewed baseline and expect `row.failed` to be `false`. Keep inputs,
+React version, compiler and Strict Mode settings consistent.
+
+To limit equivalent object replacements, set `budgets.maxUnstableReferences`.
+Connect a monitor with `compare: 'deep'` and `onChange: tracker.record` first.
+The limit counts events classified as `equivalent` per tracker. It excludes
+function replacements and objects checked only by identity.
+
+### CLI
+
+Save each snapshot array as JSON. Run the following in the project with the
+beta installed. The final config file is optional.
 
 ```sh
 npx react-stable-ref compare baseline.json current.json budgets.json
 ```
 
-The percentage is numeric. A baseline of 10 permits 11 commits at 10%.
-The absolute component ceiling also applies. By default any commit increase
-fails. The optional reference budget counts **equivalent change events per
-tracker** in the current run. Enable deep or custom comparison to collect them.
-A recreated function is reported separately. Durations are deliberately
-excluded from the pass/fail decision because machine load affects them.
+Exit codes are `0` for pass, `1` for a regression and `2` for invalid input.
+The CLI rejects missing trackers, duplicate names and zero-commit runs.
+Reports store up to 256 distinct key and change-kind pairs per tracker.
+Comparisons reject reports with dropped events.
+See the [example baseline](examples/baseline.json) and [CI workflow](.github/workflows/check.yml).
 
-The CLI writes JSON to stdout and exits with **0** on success, **1** on a
-regression, or **2** on input errors. Give trackers distinct names in each
-file. Missing components, zero commits, duplicate names and dropped dependency
-events invalidate a comparison. See the [GitHub Actions workflow](.github/workflows/check.yml)
-and [checked-in baseline](examples/baseline.json).
+## Visual helpers for debugging tests
 
-For programmatic use, call `compareReports(before, after, config)` from
-`react-stable-ref/reporting`. The same JSON works with a coding assistant.
-Ask it to identify the changed keys, inspect their consumers, propose one
-change and rerun the original scenario. Verify behaviour before accepting
-any improvement in counts.
-
-## API at a glance
-
-| Import | Purpose |
+| Helper | When to use it |
 | --- | --- |
-| `react-stable-ref` | `createRenderTracker`, `RenderTracker`, `useDependencyMonitor`, its alias `useWhyDidYouRender`, `diffDependencies`, `useRenderStressTest` and the legacy APIs |
-| `react-stable-ref/testing` | `expectStable`, `expectHook`, `matchers`, `createRenderTracker` |
-| `react-stable-ref/devtools` | `RenderOverlay` with an explicit list of trackers and optional `enabled` flag |
-| `react-stable-ref/reporting` | `createReporter`, `compareReports`, `defineConfig` |
+| `useRenderCount(initialCount)` | Display an approximate update count in an existing test fixture. It starts at 1 by default and advances after Effects run. |
+| `<RenderCount />` | Show that estimate as a badge. Pass `count={0}` or another number to control the displayed value. |
+| `<RenderOverlay trackers={[tracker]} />` | Inspect recent commits and dependency changes during a manual test. Import from `react-stable-ref/devtools` and mount outside the measured subtree. Pause freezes the display, reset clears measurements and export saves JSON. |
 
-- **Tracker** records up to 50 recent commits by default. Set `historyLimit: 0`
-  to keep totals only. Each commit includes phase, actual duration, base duration
-  and commit time. Each tracker stores up to 256 distinct dependency key/kind
-  pairs. Additional pairs increment `droppedChanges`.
-- **Budgets** call `onViolation` for each exceeded limit on each commit.
-  `maxDuration` applies to one commit in milliseconds. The convenience wrapper
-  `<RenderTracker name="List" maxCommits={5} onViolation={log}>` reads its
-  options on mount. Use the factory when you need snapshots or reset.
-- **Monitor** accepts `enabled`, `compare`, `warnAfter` and `onChange`.
-  The first observation sets a baseline. The console threshold counts updates
-  with changes. A supplied callback receives every change batch instead.
-- **Stress test** returns `start`, `stop`, `step`, `reset`, `count` and `running`.
-  Defaults are 10 steps, 100 ms apart, with manual start. Call reset before
-  repeating a completed run. Steps are state updates and may be batched.
-  See the [interactive example](examples/Playground.stories.tsx).
+Use [createRenderTracker](#createrendertracker) for assertions. React can
+retry renders and repeat Effect setup in development. The display helpers
+cannot reliably count those attempts. Instrumentation is disabled in production.
 
-### Production and privacy
+## Contributing
 
-Instrumentation runs when the build exposes `NODE_ENV` as development or test.
-Missing or production mode disables monitoring, timers, profiling and the overlay.
-The standalone playground and Storybook are explicitly built for inspection.
-Keep diagnostic components in client code. Omit them from production trees if
-you need to avoid even the cost of calling the hooks.
-
-Reports include tracker names, dependency keys, event counts and timings.
-Raw dependency values stay out of reports. Use generic names and review JSON
-before sharing. The legacy `useWhichDepChanged` API still exposes raw values
-to its callback or development console.
-
-## Upgrading from 0.5
-
-- Use ESM imports. React 16 and 17 are outside the supported range.
-- `useWhichDepChanged` keeps its from/to callback and now follows `Object.is`.
-  Repeated NaN is stable and a change from +0 to -0 is observable.
-- `useStableRefTester(timeout)` now stops after ten steps. Use
-  `useRenderStressTest` for manual control or a different limit.
-- `useRenderCount` and `RenderCount` remain approximate display helpers.
-  Controlled `count={0}` works. Use a tracker for assertions.
-- Deep and custom comparison are diagnostic options. The library does not
-  replace React's Effect hooks.
-
-## Development
-
-Run `npm test` for the build and Vitest suite, `npm run check` for type checks,
-tests and the compiler experiment, and `npm run stories` for static Storybook.
+Run `npm run check` for type checks, tests and the compiler comparison.
+The [test suite](tests) contains more examples.
 
 MIT © Daniel Del Core. Illustration by [Pablo Stanley, Open Peeps](https://www.openpeeps.com/).
