@@ -1,3 +1,7 @@
+<p align="center">
+  <img width="300" src="./assets/logo.png" alt="Test stable references">
+</p>
+
 # react-stable-ref 🤷‍♂️
 
 Test whether your React hooks keep the same references across renders and how
