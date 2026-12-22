@@ -59,8 +59,9 @@ function Home({ guides, version }) {
                         <em>New reference.</em>
                     </h1>
                     <p className="lead">
-                        Catch a duplicate request, a lost draft or an extra
-                        React update with a test that explains what changed.
+                        A little library of testing utilities for React
+                        re-renders, unstable references and other things that
+                        go round in circles.
                     </p>
                     <Inline gap="m">
                         <a css={action} href="start/">
