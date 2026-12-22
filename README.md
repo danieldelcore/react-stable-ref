@@ -4,6 +4,9 @@ Test whether your React hooks keep the same references across renders and how
 many times React updates a component during an interaction. Install this as a
 **dev dependency** and use it in your test files. Your application code can stay unchanged.
 
+The examples include tiny components and hooks so you can run each test on its own.
+In your test suite, import the component or hook you already use.
+
 A reference is **stable** when you get the same object, array or function back.
 Two arrays can both contain `['Alex']` and still be different arrays. That
 matters when a consumer uses the array as an Effect dependency and a fresh
@@ -11,13 +14,16 @@ array makes it resubscribe.
 
 | What do you want to test? | Start here |
 | --- | --- |
-| Does my hook return the same callback on every render? | [expectHook](#expecthook) |
+| Does my hook return the same list on every render? | [expectHook](#expecthook) |
 | Does one field stay stable when an unrelated prop changes? | [expectStable](#expectstable) |
 | Which fields changed between two results? | [diffDependencies](#diffdependencies) |
 | How many updates did a click cause? | [createRenderTracker](#createrendertracker) |
 | Which dependencies changed over several renders? | [useDependencyMonitor](#usedependencymonitor) |
 | Can I reproduce a problem by forcing more renders? | [useRenderStressTest](#userenderstresstest) |
 | Did a change exceed our limits in CI? | [compareReports](#comparereports) |
+
+For a complete component example, start with [express shipping](#createrendertracker).
+For a hook that makes duplicate requests, see [product search](#usedependencymonitor).
 
 ## Test setup
 
@@ -39,25 +45,33 @@ and run `npx vitest run --environment jsdom stability.test.jsx`.
 Use `expectHook(() => useSomething()).rerender(n).toRemainStable()` when
 **the entire return value** should stay the same with unchanged inputs.
 
+A project picker feeds a memoized list. If the projects haven't changed,
+filtering them again would give the list a fresh array on every parent update.
+
 ```jsx
-import { useCallback } from 'react';
-import { it } from 'vitest';
+import { useMemo } from 'react';
+import { expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
 import { expectHook } from 'react-stable-ref/testing';
 
-function useReset(onChange) {
-    return useCallback(() => onChange(''), [onChange]);
+function useActiveProjects(projects) {
+    return useMemo(() => projects.filter(p => !p.archived), [projects]);
 }
 
-it('keeps the reset callback while onChange stays the same', () => {
-    const onChange = () => {};
-    expectHook(() => useReset(onChange)).rerender(5).toRemainStable();
+it('hides archived projects and reuses the visible list between updates', () => {
+    const projects = [{ name: 'Atlas' }, { name: 'Old site', archived: true }];
+    const picker = renderHook(() => useActiveProjects(projects));
+    expect(picker.result.current).toEqual([{ name: 'Atlas' }]);
+    picker.unmount();
+
+    expectHook(() => useActiveProjects(projects)).rerender(5).toRemainStable();
 });
 ```
 
-The helper mounts the hook, compares each of five results with the first
-using `Object.is`, then unmounts. Calling `.rerender()` runs one update.
-Try returning `() => onChange('')` directly in an uncompiled test. Each render
-creates a new function and the assertion fails with `Expected stable identity`.
+The helper mounts the hook, compares each result with the first using
+`Object.is`, then unmounts. Calling `.rerender()` runs one update. Try returning
+`projects.filter(p => !p.archived)` directly without a compiler. The list
+still contains Atlas, but the stability check catches the new array.
 
 ## expectStable
 
@@ -65,35 +79,40 @@ Use `expectStable(before, after)` when **you control what changes** or only
 one part of the result needs to stay stable. It throws if the two values
 differ by `Object.is`.
 
+A cart's quantity changes frequently. Its checkout button only needs a new
+payment handler when the order changes.
+
 ```jsx
 import { useCallback } from 'react';
 import { renderHook } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { expectStable } from 'react-stable-ref/testing';
 
-function useCart({ currency, expanded }) {
-    const format = useCallback(price => currency + price, [currency]);
-    return { format, expanded };
+function useCart({ orderId, quantity, pay }) {
+    const checkout = useCallback(() => pay(orderId), [orderId, pay]);
+    return { total: quantity * 12, checkout };
 }
 
-it('keeps the formatter when the cart opens and uses the latest currency', () => {
+it('updates the total without replacing checkout, then pays the new order', () => {
+    const pay = vi.fn();
     const cart = renderHook(useCart, {
-        initialProps: { currency: '$', expanded: false },
+        initialProps: { orderId: 'A', quantity: 1, pay },
     });
-    const before = cart.result.current.format;
+    const before = cart.result.current.checkout;
 
-    cart.rerender({ currency: '$', expanded: true });
-    expectStable(before, cart.result.current.format);
+    cart.rerender({ orderId: 'A', quantity: 2, pay });
+    expect(cart.result.current.total).toBe(24);
+    expectStable(before, cart.result.current.checkout);
 
-    cart.rerender({ currency: '€', expanded: true });
-    expect(cart.result.current.format(10)).toBe('€10');
+    cart.rerender({ orderId: 'B', quantity: 1, pay });
+    cart.result.current.checkout();
+    expect(pay).toHaveBeenCalledWith('B');
     cart.unmount();
 });
 ```
 
-The cart returns a new wrapper object each time. Comparing only `format`
-lets the other fields change. The final assertion catches a different bug
-where the callback stays stable but keeps using the old currency.
+Checking the whole cart would fail because its total changed. Checking only
+the callback could miss an old order ID. The final assertion catches that bug.
 
 ## diffDependencies
 
@@ -101,20 +120,31 @@ Use `diffDependencies(before, after, compare?)` when a stability assertion
 fails and you want to see **which named values changed**. It works without
 mounting React and returns an empty array when everything stayed the same.
 
+When someone goes to the next page of search results, the page number should
+change and the active filters should stay intact.
+
 ```jsx
 import { expect, it } from 'vitest';
 import { diffDependencies } from 'react-stable-ref';
 
-it('distinguishes a new array from a new page number', () => {
-    const before = { names: ['Alex'], page: 1, size: 20 };
-    const after = { names: ['Alex'], page: 2, size: 20 };
+function nextPage(search) {
+    return { ...search, page: search.page + 1 };
+}
 
-    expect(diffDependencies(before, after, 'deep')).toEqual([
-        { key: 'names', kind: 'equivalent' },
+it('keeps the same filters when paging through sale items', () => {
+    const search = { page: 1, filters: { onSale: true } };
+    const next = nextPage(search);
+
+    expect(next.page).toBe(2);
+    expect(diffDependencies(search, next, 'deep')).toEqual([
         { key: 'page', kind: 'value' },
     ]);
 });
 ```
+
+If a refactor copies `filters` as well, the failure includes
+`{ key: 'filters', kind: 'equivalent' }`. A filter picker watching that
+reference could now reset its selection on every page change.
 
 | Kind | What changed |
 | --- | --- |
@@ -135,32 +165,41 @@ Use `createRenderTracker({ name })` to measure **one interaction**. A commit
 is an update React applied to the wrapped subtree. React can call several
 components during a single commit.
 
+A checkout should show the new total as soon as the shopper selects express
+shipping. Updating the total in an Effect would add a second commit.
+
 ```jsx
 import React, { useState } from 'react';
 import { fireEvent, render } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { createRenderTracker } from 'react-stable-ref';
 
-function Counter() {
-    const [count, setCount] = useState(0);
-    return <button onClick={() => setCount(n => n + 1)}>{count}</button>;
+function Shipping() {
+    const [express, setExpress] = useState(false);
+    return (
+        <label>
+            <input type="checkbox" checked={express}
+                onChange={e => setExpress(e.target.checked)} />
+            Express shipping · Total ${express ? 35 : 25}
+        </label>
+    );
 }
 
-it('increments the counter in one commit', () => {
-    const tracker = createRenderTracker({ name: 'Counter' });
-    const view = render(<tracker.Profiler><Counter /></tracker.Profiler>);
-    tracker.reset(); // Ignore the initial mount.
+it('shows the express total in the same update as the checkbox', () => {
+    const tracker = createRenderTracker({ name: 'Shipping' });
+    const view = render(<tracker.Profiler><Shipping /></tracker.Profiler>);
+    tracker.reset(); // Exclude the initial mount.
 
-    const button = view.getByRole('button');
-    fireEvent.click(button);
+    fireEvent.click(view.getByRole('checkbox'));
 
-    expect(button.textContent).toBe('1');
+    expect(view.getByRole('checkbox').checked).toBe(true);
+    expect(view.getByText(/Total \$35/)).toBeTruthy();
     expect(tracker.getReport().commits).toBe(1);
     view.unmount();
 });
 ```
 
-Check the behaviour first. A broken button could produce zero commits.
+Check the behaviour first. A broken checkbox could produce zero commits.
 For async interactions, wait for the expected UI before reading the report.
 
 | Tracker API | When to use it |
@@ -176,48 +215,81 @@ Use this matcher when several update counts are acceptable. Register it
 once with `expect.extend(matchers)` in Vitest or Jest. It fails if the
 count exceeds the limit **or if no commits were recorded**.
 
+A customer can edit an order note without changing the invoice. Put the
+profiler **inside** the memoized preview to count only its own updates.
+
 ```jsx
-import React from 'react';
-import { render } from '@testing-library/react';
+import React, { memo, useState } from 'react';
+import { fireEvent, render } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { createRenderTracker, matchers } from 'react-stable-ref/testing';
 
 expect.extend(matchers);
 
-it('mounts the heading in at most one commit', () => {
-    const tracker = createRenderTracker();
-    const view = render(<tracker.Profiler><h1>Cart</h1></tracker.Profiler>);
-    expect(tracker).toHaveCommittedAtMost(1);
+it('keeps the invoice preview mounted without redrawing it while typing', () => {
+    const tracker = createRenderTracker({ name: 'Invoice' });
+    const Invoice = memo(function Invoice({ total }) {
+        return <tracker.Profiler><p>Amount due: ${total}</p></tracker.Profiler>;
+    });
+
+    function Order() {
+        const [note, setNote] = useState('');
+        return <>
+            <input aria-label="Order note" value={note}
+                onChange={e => setNote(e.target.value)} />
+            <Invoice total={42} />
+        </>;
+    }
+
+    const view = render(<Order />);
+    const input = view.getByLabelText('Order note');
+    fireEvent.change(input, { target: { value: 'Leave at door' } });
+
+    expect(input.value).toBe('Leave at door');
+    expect(view.getByText('Amount due: $42')).toBeTruthy();
+    expect(tracker).toHaveCommittedAtMost(1); // Mount only.
     view.unmount();
 });
 ```
 
+Try passing an inline object such as `options={{}}` to `Invoice`. Without a
+compiler, each keystroke creates a new prop and defeats memoization. The
+amount still looks correct, but the test reports a second commit.
+
 ### RenderTracker
 
 Use `<RenderTracker>` when you only need a callback for each limit exceeded.
-It takes the same options as `createRenderTracker` at mount. Here the test
-deliberately exceeds a one-commit budget to verify the warning.
+It takes the same options as `createRenderTracker` at mount. For a password
+field, allow one commit to mount and one to reveal the password.
 
 ```jsx
-import React from 'react';
-import { render } from '@testing-library/react';
+import React, { useState } from 'react';
+import { fireEvent, render } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { RenderTracker } from 'react-stable-ref';
 
-it('reports the update that exceeds the budget', () => {
+function PasswordField() {
+    const [visible, setVisible] = useState(false);
+    return <>
+        <input aria-label="Password" type={visible ? 'text' : 'password'} />
+        <button onClick={() => setVisible(!visible)}>{visible ? 'Hide' : 'Show'}</button>
+    </>;
+}
+
+it('reveals the password without clearing what the user typed', () => {
     const warn = vi.fn();
-    const heading = text => (
-        <RenderTracker maxCommits={1} onViolation={warn}>
-            <h1>{text}</h1>
+    const view = render(
+        <RenderTracker maxCommits={2} onViolation={warn}>
+            <PasswordField />
         </RenderTracker>
     );
+    const input = view.getByLabelText('Password');
+    fireEvent.change(input, { target: { value: 'example' } });
+    fireEvent.click(view.getByRole('button', { name: 'Show' }));
 
-    const view = render(heading('Cart'));
+    expect(view.getByLabelText('Password').type).toBe('text');
+    expect(view.getByLabelText('Password').value).toBe('example');
     expect(warn).not.toHaveBeenCalled();
-    view.rerender(heading('Cart (1)'));
-    expect(warn).toHaveBeenCalledWith({
-        metric: 'maxCommits', limit: 1, actual: 2,
-    });
     view.unmount();
 });
 ```
@@ -232,30 +304,47 @@ Use `useDependencyMonitor(name, values, options)` inside a test hook when you
 want to **observe a sequence of changes**. The first render establishes a
 baseline. Each subsequent update with changes produces one callback.
 
+Opening a product's details should leave its search request alone. Changing
+the category should fetch a new set of products. The test watches the exact
+request object the hook passes to the API.
+
 ```jsx
+import { useEffect, useMemo } from 'react';
 import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useDependencyMonitor } from 'react-stable-ref';
 
-it('reports only the update that replaces the filters', () => {
-    const onChange = vi.fn();
-    const filters = { active: true };
-    const view = renderHook(
-        value => useDependencyMonitor('Search', { filters: value }, {
-            compare: 'deep', onChange,
-        }),
-        { initialProps: filters },
-    );
+function useProducts(category, load) {
+    const request = useMemo(() => ({ category }), [category]);
+    useEffect(() => { load(request); }, [load, request]);
+    return request;
+}
 
-    view.rerender(filters);
-    expect(onChange).not.toHaveBeenCalled();
-    view.rerender({ active: true });
-    expect(onChange).toHaveBeenCalledWith([
-        { key: 'filters', kind: 'equivalent' },
-    ]);
+it('fetches products only when the category changes', () => {
+    const load = vi.fn();
+    const changes = vi.fn();
+    const view = renderHook(({ category }) => {
+        const request = useProducts(category, load);
+        useDependencyMonitor('Products', { request }, {
+            compare: 'deep', onChange: changes,
+        });
+    }, { initialProps: { category: 'Books', selected: null } });
+    load.mockClear(); // Ignore the initial fetch.
+
+    view.rerender({ category: 'Books', selected: 'Dune' });
+    expect(load).not.toHaveBeenCalled();
+    expect(changes).not.toHaveBeenCalled();
+
+    view.rerender({ category: 'Music', selected: null });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith({ category: 'Music' });
+    expect(changes).toHaveBeenCalledWith([{ key: 'request', kind: 'different' }]);
     view.unmount();
 });
 ```
+
+If selecting Dune causes another request, check the recorded changes.
+An `equivalent` request means the hook rebuilt the same search parameters.
 
 `compare` accepts the same options as [diffDependencies](#diffdependencies).
 Set `enabled: false` to pause and discard the baseline. Without a callback,
@@ -274,19 +363,36 @@ Use `useWhichDepChanged(values, onChange)` when you need the **actual previous
 and next values** in an assertion. Omit the callback only if those values
 are safe to print in the console.
 
+A sort change should take the reader back to page one and preserve their
+search. Observe the actual state returned by the hook after the action.
+
 ```jsx
-import { renderHook } from '@testing-library/react';
+import { useState } from 'react';
+import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWhichDepChanged } from 'react-stable-ref';
 
-it('changes page without changing the search term', () => {
-    const onChange = vi.fn();
-    const view = renderHook(props => useWhichDepChanged(props, onChange), {
-        initialProps: { query: 'react', page: 1 },
+function useSearch(initial) {
+    const [search, setSearch] = useState(initial);
+    const sortBy = sort => setSearch(s => ({ ...s, sort, page: 1 }));
+    return { search, sortBy };
+}
+
+it('resets pagination but keeps the query when sorting by price', () => {
+    const changes = vi.fn();
+    const view = renderHook(() => {
+        const result = useSearch({ query: 'shoes', page: 3, sort: 'rating' });
+        useWhichDepChanged(result.search, changes);
+        return result;
     });
 
-    view.rerender({ query: 'react', page: 2 });
-    expect(onChange).toHaveBeenCalledWith({ page: { from: 1, to: 2 } });
+    act(() => view.result.current.sortBy('price'));
+
+    expect(view.result.current.search.query).toBe('shoes');
+    expect(changes).toHaveBeenCalledWith({
+        page: { from: 3, to: 1 },
+        sort: { from: 'rating', to: 'price' },
+    });
     view.unmount();
 });
 ```
@@ -294,32 +400,46 @@ it('changes page without changing the search term', () => {
 ## useRenderStressTest
 
 Use `useRenderStressTest(options)` when you need repeated renders to reproduce
-a problem, such as an Effect reconnecting after unrelated updates. Call
-`step()` inside `act` to trigger a single update without waiting for a timer.
+a problem. Pass `step` to a test button to trigger one update per click.
+When calling `step()` directly in a hook test, wrap the call in `act` instead.
+
+A chat sidebar might refresh while someone is typing. Simulate two parent
+updates and check that the editor keeps the unsent message.
 
 ```jsx
-import { useEffect } from 'react';
-import { act, renderHook } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import React, { useState } from 'react';
+import { fireEvent, render } from '@testing-library/react';
+import { expect, it } from 'vitest';
 import { useRenderStressTest } from 'react-stable-ref';
 
-it('stays connected through two unrelated updates', () => {
-    const connect = vi.fn();
-    const view = renderHook(() => {
-        const controls = useRenderStressTest({ iterations: 2 });
-        useEffect(() => { connect(); }, [connect]);
-        return controls;
-    });
+function ReplyBox() {
+    const [draft, setDraft] = useState('');
+    return <textarea aria-label="Reply" value={draft}
+        onChange={e => setDraft(e.target.value)} />;
+}
 
-    connect.mockClear(); // Ignore initial setup, including Strict Mode replay.
-    act(() => { view.result.current.step(); });
-    act(() => { view.result.current.step(); });
+function ChatFixture() {
+    const { step, count } = useRenderStressTest({ iterations: 2 });
+    return <>
+        <button onClick={step}>Refresh sidebar ({count})</button>
+        <ReplyBox />
+    </>;
+}
 
-    expect(view.result.current.count).toBe(2);
-    expect(connect).not.toHaveBeenCalled();
-    view.unmount();
+it('preserves the draft across sidebar refreshes', () => {
+    const chat = render(<ChatFixture />);
+    fireEvent.change(chat.getByLabelText('Reply'), { target: { value: 'Almost done' } });
+    fireEvent.click(chat.getByRole('button'));
+    fireEvent.click(chat.getByRole('button'));
+
+    expect(chat.getByText('Refresh sidebar (2)')).toBeTruthy();
+    expect(chat.getByLabelText('Reply').value).toBe('Almost done');
+    chat.unmount();
 });
 ```
+
+Read the textarea again after refreshing. If someone adds a changing
+`key` to the editor, React will replace it and the new textarea will be empty.
 
 For timed updates, call `start()` or set `autoStart: true`. The defaults are
 10 steps at 100 ms intervals. `stop()` pauses, `running` tells you whether
@@ -355,36 +475,47 @@ Use `compareReports(baseline, current, config)` to compare the same scenario
 across two runs. The default allows no increase in commits. The function
 returns a row per tracker. **Assert on the returned rows** to fail a test.
 
+A saved baseline says filtering the contacts list took one commit after
+mount. Check that the same search still returns the right contact within
+that limit.
+
 ```jsx
-import React from 'react';
-import { render } from '@testing-library/react';
+import React, { useState } from 'react';
+import { fireEvent, render } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { createRenderTracker } from 'react-stable-ref';
 import { createReporter, defineConfig, compareReports } from 'react-stable-ref/reporting';
 
-it('flags a second commit during startup', () => {
-    const tracker = createRenderTracker({ name: 'Inbox' });
+function Contacts() {
+    const [query, setQuery] = useState('');
+    const matches = ['Alex', 'Kim'].filter(name => name.startsWith(query));
+    return <>
+        <input aria-label="Find contact" onChange={e => setQuery(e.target.value)} />
+        <ul>{matches.map(name => <li key={name}>{name}</li>)}</ul>
+    </>;
+}
+
+it('filters contacts within the previous release’s commit budget', () => {
+    const baseline = [{ version: 1, name: 'Contacts', commits: 1, dependencies: [] }];
+    const tracker = createRenderTracker({ name: 'Contacts' });
     const snapshot = createReporter([tracker]);
-    const config = defineConfig({ components: { Inbox: { maxCommits: 1 } } });
-    const inbox = text => <tracker.Profiler>{text}</tracker.Profiler>;
-
-    const first = render(inbox('Ready'));
-    const baseline = snapshot();
-    first.unmount();
-
+    const config = defineConfig({ budgets: { maxCommitIncrease: 0 } });
+    const view = render(<tracker.Profiler><Contacts /></tracker.Profiler>);
     tracker.reset();
-    const second = render(inbox('Loading'));
-    second.rerender(inbox('Ready'));
-    const [row] = compareReports(baseline, snapshot(), config);
 
-    expect(row).toMatchObject({ name: 'Inbox', before: 1, after: 2, failed: true });
-    second.unmount();
+    fireEvent.change(view.getByLabelText('Find contact'), { target: { value: 'Ki' } });
+
+    expect(view.getByRole('listitem').textContent).toBe('Kim');
+    const [row] = compareReports(baseline, snapshot(), config);
+    expect(row).toMatchObject({ name: 'Contacts', failed: false });
+    view.unmount();
 });
 ```
 
-This test deliberately introduces an extra commit. In a regression test,
-load a reviewed baseline and expect `row.failed` to be `false`. Keep inputs,
-React version, compiler and Strict Mode settings consistent.
+The example uses an inline baseline. In CI, load the saved snapshot from a
+reviewed revision. Keep inputs, React version, compiler and Strict Mode settings
+consistent. Deriving the filtered list in an Effect would add another commit
+and fail the comparison even though the final list still shows Kim.
 
 To limit equivalent object replacements, set `budgets.maxUnstableReferences`.
 Connect a monitor with `compare: 'deep'` and `onChange: tracker.record` first.
